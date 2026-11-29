@@ -8,6 +8,8 @@ Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
 
+$POSTER_FILTER = "Pictures (*.png;*.jpg;*.jpeg;*.webp;*.bmp)|*.png;*.jpg;*.jpeg;*.webp;*.bmp|All files (*.*)|*.*"
+$POSTER_EXTENSIONS = @(".png", ".jpg", ".jpeg", ".webp", ".bmp")
 $VIDEO_FILTER = "Videos (*.mp4;*.mkv;*.mov;*.avi;*.webm;*.m4v)|*.mp4;*.mkv;*.mov;*.avi;*.webm;*.m4v|All files (*.*)|*.*"
 $SIZES = @(
     @{ Text = "144p"; Width = 256; Height = 144 },
@@ -95,7 +97,7 @@ function Format-Argument($value) {
 
 $form = New-Object System.Windows.Forms.Form
 $form.Text = "Jim's Movie Maker"
-$form.ClientSize = New-Object System.Drawing.Size(560, 874)
+$form.ClientSize = New-Object System.Drawing.Size(560, 932)
 $form.FormBorderStyle = "FixedDialog"
 $form.MaximizeBox = $false
 $form.StartPosition = "CenterScreen"
@@ -150,31 +152,41 @@ $trailerBrowse = Add-Button "Browse..." 460 50
 $trailerNote = Add-Label "" 130 74 400
 $trailerNote.ForeColor = [System.Drawing.Color]::DimGray
 
-Add-Label "Movie name" 16 104 | Out-Null
-$nameBox = Add-TextBox 130 104 320
+$posterCheck = New-Object System.Windows.Forms.CheckBox
+$posterCheck.Text = "Poster"
+$posterCheck.Location = New-Object System.Drawing.Point(16, 104)
+$posterCheck.Size = New-Object System.Drawing.Size(110, 24)
+$form.Controls.Add($posterCheck)
+$posterBox = Add-TextBox 130 104 320
+$posterBrowse = Add-Button "Browse..." 460 104
+$posterNote = Add-Label "" 130 128 400
+$posterNote.ForeColor = [System.Drawing.Color]::DimGray
 
-Add-Label "Genre" 16 138 | Out-Null
+Add-Label "Movie name" 16 162 | Out-Null
+$nameBox = Add-TextBox 130 162 320
+
+Add-Label "Genre" 16 196 | Out-Null
 $genreBox = New-Object System.Windows.Forms.ComboBox
 $genreBox.DropDownStyle = "DropDownList"
-$genreBox.Location = New-Object System.Drawing.Point(130, 138)
+$genreBox.Location = New-Object System.Drawing.Point(130, 196)
 $genreBox.Size = New-Object System.Drawing.Size(150, 24)
 $genreBox.Items.AddRange($GENRES)
 $genreBox.SelectedIndex = 0
 $form.Controls.Add($genreBox)
 
-Add-Label "Concurrent jobs" 296 142 100 | Out-Null
+Add-Label "Concurrent jobs" 296 200 100 | Out-Null
 $jobsBox = New-Object System.Windows.Forms.NumericUpDown
 $jobsBox.Minimum = 1
 $jobsBox.Maximum = [math]::Max(1, [math]::Min(64, [Environment]::ProcessorCount))
 $jobsBox.Value = 1
-$jobsBox.Location = New-Object System.Drawing.Point(398, 138)
+$jobsBox.Location = New-Object System.Drawing.Point(398, 196)
 $jobsBox.Size = New-Object System.Drawing.Size(50, 24)
 $form.Controls.Add($jobsBox)
 
 # picture size, one radio button per size
 $sizeGroup = New-Object System.Windows.Forms.GroupBox
 $sizeGroup.Text = "Movie size"
-$sizeGroup.Location = New-Object System.Drawing.Point(16, 176)
+$sizeGroup.Location = New-Object System.Drawing.Point(16, 234)
 $sizeGroup.Size = New-Object System.Drawing.Size(250, 240)
 $form.Controls.Add($sizeGroup)
 $sizeButtons = @()
@@ -193,7 +205,7 @@ for ($i = 0; $i -lt $SIZES.Count; $i++) {
 # sound
 $soundGroup = New-Object System.Windows.Forms.GroupBox
 $soundGroup.Text = "Sound"
-$soundGroup.Location = New-Object System.Drawing.Point(284, 176)
+$soundGroup.Location = New-Object System.Drawing.Point(284, 234)
 $soundGroup.Size = New-Object System.Drawing.Size(260, 240)
 $form.Controls.Add($soundGroup)
 
@@ -272,7 +284,7 @@ $QUALITIES = @(
     @{ Name = "Better"; Quality = 0.50; Smooth = $false; Contrast = $true },
     @{ Name = "Best"; Quality = 0.60; Smooth = $false; Contrast = $false }
 )
-Add-Label "Quality" 16 426 | Out-Null
+Add-Label "Quality" 16 484 | Out-Null
 $qualitySlider = New-Object System.Windows.Forms.TrackBar
 $qualitySlider.Minimum = 0
 $qualitySlider.Maximum = $QUALITIES.Count - 1
@@ -280,10 +292,10 @@ $qualitySlider.TickFrequency = 1
 $qualitySlider.LargeChange = 1
 $qualitySlider.AutoSize = $false
 $qualitySlider.Value = 1
-$qualitySlider.Location = New-Object System.Drawing.Point(124, 424)
+$qualitySlider.Location = New-Object System.Drawing.Point(124, 482)
 $qualitySlider.Size = New-Object System.Drawing.Size(200, 32)
 $form.Controls.Add($qualitySlider)
-$qualityName = Add-Label "" 330 426 220
+$qualityName = Add-Label "" 330 484 220
 
 function Update-QualityName {
     $picked = $QUALITIES[$qualitySlider.Value]
@@ -299,7 +311,7 @@ Update-QualityName
 # what to do with subtitles first. burning in takes one from the From list, caption tracks get checked in a list
 $subtitlesGroup = New-Object System.Windows.Forms.GroupBox
 $subtitlesGroup.Text = "Subtitles"
-$subtitlesGroup.Location = New-Object System.Drawing.Point(16, 460)
+$subtitlesGroup.Location = New-Object System.Drawing.Point(16, 518)
 $subtitlesGroup.Size = New-Object System.Drawing.Size(528, 136)
 $form.Controls.Add($subtitlesGroup)
 
@@ -336,7 +348,7 @@ $subtitlesBrowse = Add-Button "Browse..." 430 50 84 $subtitlesGroup
 # other audio tracks players can switch to, every track but the one the movie plays
 $otherAudioGroup = New-Object System.Windows.Forms.GroupBox
 $otherAudioGroup.Text = "Other audio players can switch to"
-$otherAudioGroup.Location = New-Object System.Drawing.Point(16, 604)
+$otherAudioGroup.Location = New-Object System.Drawing.Point(16, 662)
 $otherAudioGroup.Size = New-Object System.Drawing.Size(528, 112)
 $form.Controls.Add($otherAudioGroup)
 $otherAudioList = New-Object System.Windows.Forms.CheckedListBox
@@ -347,23 +359,41 @@ $otherAudioList.IntegralHeight = $false
 $otherAudioGroup.Controls.Add($otherAudioList)
 
 # where it goes
-Add-Label "Make it in" 16 726 | Out-Null
-$outputBox = Add-TextBox 130 726 320
-$outputBrowse = Add-Button "Browse..." 460 726
+Add-Label "Make it in" 16 784 | Out-Null
+$outputBox = Add-TextBox 130 784 320
+$outputBrowse = Add-Button "Browse..." 460 784
 
 $progress = New-Object System.Windows.Forms.ProgressBar
 $progress.Style = "Marquee"
 $progress.MarqueeAnimationSpeed = 0
-$progress.Location = New-Object System.Drawing.Point(16, 766)
+$progress.Location = New-Object System.Drawing.Point(16, 824)
 $progress.Size = New-Object System.Drawing.Size(528, 18)
 $form.Controls.Add($progress)
-$status = Add-Label "Pick a movie to start" 16 788 528
+$status = Add-Label "Pick a movie to start" 16 846 528
 $status.ForeColor = [System.Drawing.Color]::DimGray
 
-$makeButton = Add-Button "Make Movie" 344 830 110
-$closeButton = Add-Button "Close" 464 830 80
+Add-Label "Preview from" 16 888 84 | Out-Null
+$previewStartBox = Add-TextBox 104 888 70
+$previewButton = Add-Button "Preview" 184 888 90
+$makeButton = Add-Button "Make Movie" 344 888 110
+$closeButton = Add-Button "Close" 464 888 80
 $form.AcceptButton = $makeButton
 $form.CancelButton = $closeButton
+
+function Update-Poster {
+    $posterBox.Enabled = $posterCheck.Checked
+    $posterBrowse.Enabled = $posterCheck.Checked
+}
+
+function Find-Poster($folder, $baseName) {
+    foreach ($name in @("$baseName-poster", "movie-poster")) {
+        foreach ($extension in $POSTER_EXTENSIONS) {
+            $path = Join-Path $folder "$name$extension"
+            if (Test-Path -LiteralPath $path) { return $path }
+        }
+    }
+    return $null
+}
 
 function Update-Trailer {
     $trailerBox.Enabled = $trailerCheck.Checked
@@ -568,8 +598,21 @@ function Set-Movie($path) {
         $trailerNote.Text = "No trailer found, it would be named $baseName-trailer"
         $trailerNote.ForeColor = [System.Drawing.Color]::DarkGoldenrod
     }
+    $poster = Find-Poster $folder $baseName
+    if ($poster) {
+        $posterBox.Text = $poster
+        $posterCheck.Checked = $true
+        $posterNote.Text = "Found $([System.IO.Path]::GetFileName($poster)), it'll be the poster"
+        $posterNote.ForeColor = [System.Drawing.Color]::DarkGreen
+    }
+    else {
+        $posterCheck.Checked = $false
+        $posterNote.Text = "No poster found, it would be named $baseName-poster.png"
+        $posterNote.ForeColor = [System.Drawing.Color]::DarkGoldenrod
+    }
     $status.Text = "Ready"
     Update-Trailer
+    Update-Poster
 }
 
 $movieBrowse.Add_Click({
@@ -594,6 +637,17 @@ $trailerBrowse.Add_Click({
     }
 })
 
+$posterBrowse.Add_Click({
+    $dialog = New-Object System.Windows.Forms.OpenFileDialog
+    $dialog.Title = "Pick the poster"
+    $dialog.Filter = $POSTER_FILTER
+    if ($lastFolder) { $dialog.InitialDirectory = $lastFolder }
+    if ($dialog.ShowDialog($form) -eq "OK") {
+        $posterBox.Text = $dialog.FileName
+        $posterNote.Text = ""
+    }
+})
+
 $outputBrowse.Add_Click({
     $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
     $dialog.Description = "Where should the add-on folder go?"
@@ -602,6 +656,7 @@ $outputBrowse.Add_Click({
 })
 
 $trailerCheck.Add_CheckedChanged({ Update-Trailer })
+$posterCheck.Add_CheckedChanged({ Update-Poster })
 $normalizeCheck.Add_CheckedChanged({ Update-Trailer })
 
 # the movie maker runs in its own console so you can watch ffmpeg and RAD, this just waits for it to close
@@ -613,6 +668,7 @@ $watchTimer.Add_Tick({
     $watchTimer.Stop()
     $progress.MarqueeAnimationSpeed = 0
     $makeButton.Enabled = $true
+    $previewButton.Enabled = $true
     $status.Text = "Ready for the next one"
 })
 
@@ -636,7 +692,8 @@ function Get-FfmpegTools($owner) {
     return @($ffmpeg, $ffprobe)
 }
 
-$makeButton.Add_Click({
+# the preview runs the same settings through a minute of bink and plays it, nothing goes in the add-on
+function Start-Maker([bool]$preview) {
     $movie = $movieBox.Text.Trim()
     if (-not $movie -or -not (Test-Path -LiteralPath $movie)) { Show-Problem "Pick a movie first."; return }
     $name = $nameBox.Text.Trim()
@@ -644,6 +701,8 @@ $makeButton.Add_Click({
     if ($id -notmatch '^[A-Za-z]') { Show-Problem "The movie name needs to start with a letter."; return }
     $trailer = $trailerBox.Text.Trim()
     if ($trailerCheck.Checked -and -not (Test-Path -LiteralPath $trailer)) { Show-Problem "Can't find the trailer, pick it again or untick Trailer."; return }
+    $poster = $posterBox.Text.Trim()
+    if ($posterCheck.Checked -and -not (Test-Path -LiteralPath $poster)) { Show-Problem "Can't find the poster, pick it again or untick Poster."; return }
     $output = $outputBox.Text.Trim()
     if (-not $output -or -not (Test-Path -LiteralPath $output)) { Show-Problem "Pick where the add-on should go."; return }
     if ($burnRadio.Checked) {
@@ -659,6 +718,8 @@ $makeButton.Add_Click({
         if ($captionPicks.Count -eq 0) { Show-Problem "Check at least one caption track, or set Subtitles to None."; return }
     }
     if (-not (Test-Path -LiteralPath $makerScript)) { Show-Problem "Make-JimsMovie.ps1 needs to be next to this script."; return }
+    $previewStart = $previewStartBox.Text.Trim()
+    if ($preview -and $previewStart -and $previewStart -notmatch '^\d+(\.\d+)?(:\d+(\.\d+)?){0,2}$') { Show-Problem "Preview from needs a time like 12:30 or 1:05:00, or leave it empty for 10% in."; return }
 
     $tools = Get-FfmpegTools $form
     if (-not $tools) { return }
@@ -670,7 +731,7 @@ $makeButton.Add_Click({
     }
 
     $addOn = Join-Path $output "JimsMovies_$id"
-    if (Test-Path -LiteralPath $addOn) {
+    if (-not $preview -and (Test-Path -LiteralPath $addOn)) {
         $answer = [System.Windows.Forms.MessageBox]::Show($form, "$addOn is already there. Replace its files?", "Jim's Movie Maker", "YesNo", "Question")
         if ($answer -ne "Yes") { return }
     }
@@ -711,12 +772,21 @@ $makeButton.Add_Click({
         if (-not $normalizeCheck.Checked) { $arguments += @("-TrailerAudioGain", ([double]$trailerBoost.Value).ToString($culture)) }
     }
 
+    if ($posterCheck.Checked) { $arguments += @("-Poster", (Format-Argument $poster)) }
+    if ($preview) {
+        $arguments += "-Preview"
+        if ($previewStart) { $arguments += @("-PreviewStart", $previewStart) }
+    }
+
     $script:makeProcess = Start-Process -FilePath "powershell.exe" -ArgumentList ($arguments -join " ") -PassThru
     $makeButton.Enabled = $false
+    $previewButton.Enabled = $false
     $progress.MarqueeAnimationSpeed = 30
-    $status.Text = "Making $name in the other window, close it when it's done"
+    $status.Text = if ($preview) { "Making a minute of $name in the other window, it plays when it's done" } else { "Making $name in the other window, close it when it's done" }
     $watchTimer.Start()
-})
+}
+$makeButton.Add_Click({ Start-Maker $false })
+$previewButton.Add_Click({ Start-Maker $true })
 
 $toolTip = New-Object System.Windows.Forms.ToolTip
 $toolTip.AutoPopDelay = 20000
@@ -730,6 +800,7 @@ function Set-Tip($control, $text) {
 
 Set-Tip $movieBox "The movie file. mp4, mkv, mov, avi, webm or m4v"
 Set-Tip $trailerCheck "Makes a trailer too, it plays before the movie.`nName it <movie>-trailer next to the movie and it gets found on its own"
+Set-Tip $posterCheck "Shows next to the tape and film can tooltip in game.`nName it <movie>-poster.png (or jpg) next to the movie and it gets found on its own.`nBig ones get shrunk to fit 256x384"
 Set-Tip $nameBox "What the movie's called in the Start Movie list.`nThe add-on's code name is this with the spaces and symbols taken out"
 Set-Tip $genreBox "Which moodles the movie helps with.`nNone gives the default mix"
 Set-Tip $jobsBox "How many video chunks get compressed at once.`nMore finishes sooner but uses more CPU and memory, 1 is the old one at a time"
@@ -751,9 +822,12 @@ Set-Tip $subtitlesFromBox "The subtitles to burn in, the movie's own tracks or a
 Set-Tip $captionsList "Check every caption track you want, each one is its own choice in game.`nAny language works. Picture subtitles (Blu-ray, DVD) won't check, Subtitle Edit's OCR can turn them into an srt"
 Set-Tip $subtitlesBrowse "Add a subtitle file from somewhere else, or another video with subtitles in it"
 Set-Tip $outputBox "Where the JimsMovies_ add-on folder gets made"
+Set-Tip $previewStartBox "Where the preview minute starts, like 12:30 or 1:05:00.`nEmpty starts 10% in, past the opening credits"
+Set-Tip $previewButton "Makes one minute of the movie at these settings and plays it, so you can see how it looks`nbefore the long one. It also guesses how big the add-on comes out and how long the bink takes.`nNo sound, it's for the picture. Nothing goes in the add-on"
 Set-Tip $makeButton "Makes the add-on in its own window. The video takes a while, close that window when it's done"
 
 Update-Trailer
+Update-Poster
 Update-SubtitleLists @() $null
 Update-OtherAudioTracks
 # dragged onto the bat, fill it in once the window's up so it can say it's looking

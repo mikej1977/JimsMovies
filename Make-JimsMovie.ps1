@@ -9,7 +9,9 @@
 
     The easy way is to put movie.mp4 and movie-trailer.mp4 in a folder and drag the movie.mp4 onto Make-JimsMovie.bat.
     It asks a few questions and makes the mod in that folder, the trailer is optional. Forgot the trailer? Drag
-    movie-trailer.mp4 on its own and it offers to add just the trailer to the movie add-on in that folder. Or:
+    movie-trailer.mp4 on its own and it offers to add just the trailer to the movie add-on in that folder.
+    A movie-poster.png (or jpg) next to the movie becomes the poster in the tape and film can tooltip. Drag a poster
+    on its own and it goes into a movie add-on that's already in that folder. Or:
 
     .\Make-JimsMovie.ps1 -Video "D:\movies\nosferatu.mp4" -Name "Nosferatu"
 
@@ -31,6 +33,8 @@
     -Normalize   evens out the loudness in two passes so every movie comes out about as loud, a few extra minutes.
                  the audio gains get left out when it's on. JimsLoudness.ps1 has to be next to this script
     -TrailerFile  a trailer video to make along with the movie, without -Ask finding it
+    -Poster      a picture for the tape and film can tooltip, png, jpg, webp or bmp. -Ask finds <movie>-poster or
+                 movie-poster next to the movie. pass a picture as -Video with -Id to add it to a movie already made
     -BurnSubtitles  subtitles to burn right into the picture, an .srt or the like, or a video with subtitle tracks.
                  it can be the movie itself. any language works, but they can't be turned off in game
     -BurnTrack   which subtitle track to burn in, when there's more than one. 1 is the first
@@ -63,6 +67,9 @@
     -Width      bink width, 1280 by default. has to be a multiple of 16 or the picture skews in game
     -Height      bink height, 720 by default. even numbers only
     -ModsDir     where the mod goes, defaults to the mods folder in Zomboid in your user folder
+    -Preview     makes a minute of bink at these settings and plays it, nothing goes in the mod. it also guesses how
+                 big the whole movie comes out and how long the bink takes. no sound, it's for the picture
+    -PreviewStart  where the minute starts, 1:23:45, 12:30 or seconds. 10% in by default, past the opening credits
     -Ask         asks about anything that wasn't passed and makes the movie's -trailer video too if there is one.
                  the mod goes next to the video unless -ModsDir says otherwise
 #>
@@ -87,6 +94,9 @@ param(
     [double]$TrailerAudioGain = 0,
     [switch]$Normalize,
     [string]$TrailerFile,
+    [string]$Poster,
+    [switch]$Preview,
+    [string]$PreviewStart,
     [string]$BurnSubtitles,
     [int]$BurnTrack = 0,
     [string]$BurnFont,
@@ -143,6 +153,14 @@ Set-Quality $Quality
 # in 288ths of the picture height, big enough to read on a little screen at an angle
 $BURN_FONT_SIZE = 22
 $BURN_OUTLINE = 2
+# the tooltip shrinks it to its own height, this just keeps a giant poster from bloating the add-on
+$POSTER_MAX_WIDTH = 256
+$POSTER_MAX_HEIGHT = 384
+$POSTER_EXTENSIONS = @(".png", ".jpg", ".jpeg", ".webp", ".bmp")
+$PREVIEW_SECONDS = 60
+$PREVIEW_START_PART = 0.1
+# small movies play bigger so you can actually see them, about this tall
+$PREVIEW_PLAY_HEIGHT = 720
 
 # every step is timed from its header to the next one, and the times are listed at the end
 $script:stepName = $null
@@ -288,6 +306,42 @@ function Find-Video($folder, $baseName) {
     return $null
 }
 
+# 1:23:45, 12:30 or 90. the clock ones are read right to left so 12:30 is minutes
+function ConvertTo-Seconds($text) {
+    $seconds = 0.0
+    foreach ($part in $text.Trim().Split(':')) {
+        $number = 0.0
+        if (-not [double]::TryParse($part, [System.Globalization.NumberStyles]::Float, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$number)) {
+            throw "-PreviewStart $text isn't a time, use 1:23:45, 12:30 or seconds"
+        }
+        $seconds = $seconds * 60 + $number
+    }
+    return $seconds
+}
+
+function Format-Size($bytes) {
+    if ($bytes -ge 1GB) { return "{0:N1} GB" -f ($bytes / 1GB) }
+    if ($bytes -lt 10MB) { return "{0:N1} MB" -f ($bytes / 1MB) }
+    return "{0:N0} MB" -f ($bytes / 1MB)
+}
+
+function Find-Poster($folder, $baseName) {
+    foreach ($name in @("$baseName-poster", "movie-poster")) {
+        foreach ($extension in $POSTER_EXTENSIONS) {
+            $path = Join-Path $folder "$name$extension"
+            if (Test-Path -LiteralPath $path) { return $path }
+        }
+    }
+    return $null
+}
+
+# shrinks it to fit, small ones stay the size they are. the quotes keep ffmpeg from splitting on the commas
+function Save-Poster($source, $target) {
+    New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
+    $fit = "scale='min(iw,$POSTER_MAX_WIDTH)':'min(ih,$POSTER_MAX_HEIGHT)':force_original_aspect_ratio=decrease"
+    Invoke-FfmpegQuiet @("-i", $source, "-vf", $fit, "-frames:v", "1", "-update", "1", $target)
+}
+
 # returns the number picked, Enter takes the default
 function Read-Choice($question, [string[]]$options, [int]$default = 1) {
     Write-Host ""
@@ -420,6 +474,7 @@ if (-not $Video) {
 }
 if (-not (Test-Path -LiteralPath $Video)) { throw "No video at $Video" }
 $Video = (Resolve-Path -LiteralPath $Video).Path
+$posterOnly = $POSTER_EXTENSIONS -contains [System.IO.Path]::GetExtension($Video).ToLower()
 $defaultModsDir = Join-Path $env:USERPROFILE "Zomboid\mods"
 if (-not $Ask -and -not $PSBoundParameters.ContainsKey("ModsDir") -and -not (Test-Path -LiteralPath (Split-Path -Parent $defaultModsDir))) {
     throw "No Zomboid folder at $(Split-Path -Parent $defaultModsDir), pass -ModsDir with where the mod should go"
@@ -437,7 +492,7 @@ if (-not $Rad) {
         }
     }
 }
-if (-not $Rad -or -not (Test-Path -LiteralPath $Rad)) {
+if (-not $posterOnly -and (-not $Rad -or -not (Test-Path -LiteralPath $Rad))) {
     $radMissing = "Can't find RAD Video Tools. It's a free download from https://www.radgametools.com/bnkdown.htm"
     if (-not $Ask) { throw "$radMissing, or pass -Rad with the path to radvideo64.exe" }
     Write-Host $radMissing
@@ -454,6 +509,36 @@ if (-not (Get-Command $Ffmpeg -ErrorAction SilentlyContinue)) {
 if (-not (Get-Command $Ffprobe -ErrorAction SilentlyContinue)) {
     if (-not $Ask) { throw "Can't find ffprobe, it comes with ffmpeg. Pass -Ffprobe with the full path" }
     $Ffprobe = Read-ExistingPath "Path to ffprobe.exe, it comes with ffmpeg"
+}
+
+# a picture on its own goes into a movie add-on that's already made
+if ($posterOnly) {
+    if (-not $Id) {
+        if (-not $Ask) { throw "Pass -Id with the movie add-on the poster goes in" }
+        if (-not $PSBoundParameters.ContainsKey("ModsDir")) { $ModsDir = Split-Path -Parent $Video }
+        $addOns = @(Find-MovieAddOns $ModsDir)
+        if ($addOns.Count -eq 0) { throw "No movie add-ons next to $([System.IO.Path]::GetFileName($Video)) to put the poster in" }
+        $Id = $addOns[(Read-Choice "Which movie is this poster for?" @($addOns | ForEach-Object { "JimsMovies_$($_.Id)" })) - 1].Id
+    }
+    $modDir = Join-Path $ModsDir "JimsMovies_$Id"
+    $registration = Join-Path $modDir "42\media\lua\shared\JimsMovies_$Id\JimsMovies$Id.lua"
+    if (-not (Test-Path -LiteralPath $registration)) { throw "No movie add-on at $modDir, make the movie first or check -Id" }
+    $posterName = "JimsMovies_${Id}_Poster.png"
+    Save-Poster $Video (Join-Path $modDir "common\media\textures\$posterName")
+    $posterLine = "poster = `"media/textures/$posterName`","
+    $text = (Get-Content -LiteralPath $registration -Raw).TrimEnd()
+    if ($text -match '(?m)^\s*poster = ') { $text = $text -replace '(?m)^(\s*)poster = .*$', "`${1}$posterLine" }
+    else { $text = $text -replace '(?m)^(\s*)(seconds = .*,)\s*$', "`${1}`${2}`n`${1}$posterLine" }
+    Write-TextFile $registration $text
+    Write-Host ""
+    Write-Host "Added the poster to $modDir" -ForegroundColor Green
+    exit 0
+}
+if ($Preview -and $Trailer) { throw "-Preview is for the movie, preview the trailer by dragging it in as the movie" }
+if ($PreviewStart -and -not $Preview) { throw "-PreviewStart goes with -Preview" }
+if ($Poster -and -not $Trailer) {
+    if (-not (Test-Path -LiteralPath $Poster)) { throw "No poster at $Poster" }
+    $Poster = (Resolve-Path -LiteralPath $Poster).Path
 }
 
 if ($AudioTrack -gt 0 -and -not $Trailer) {
@@ -593,6 +678,9 @@ elseif ($Ask) {
     Write-Host "Movie: $([System.IO.Path]::GetFileName($Video)), $sourceSize, $([timespan]::FromSeconds([math]::Round($sourceSeconds)).ToString())"
     if ($trailerVideo) { Write-Host "Found $([System.IO.Path]::GetFileName($trailerVideo)), it'll be the trailer" -ForegroundColor Green }
     else { Write-Host "No trailer found, it would be named $videoBase-trailer" -ForegroundColor Yellow }
+    if (-not $Poster) { $Poster = Find-Poster $videoFolder $videoBase }
+    if ($Poster) { Write-Host "Found $([System.IO.Path]::GetFileName($Poster)), it'll be the poster" -ForegroundColor Green }
+    else { Write-Host "No poster found, it would be named $videoBase-poster.png" -ForegroundColor Yellow }
     Write-Host ""
 
     if (-not $Name) { $Name = Read-Answer "Movie name for the menu" $videoBase }
@@ -695,7 +783,7 @@ elseif ($Ask) {
     }
 
     $existing = Join-Path $ModsDir "JimsMovies_$Id"
-    if (Test-Path -LiteralPath $existing) {
+    if (-not $Preview -and (Test-Path -LiteralPath $existing)) {
         Write-Host ""
         if ((Read-Answer "$existing is already there. Replace its files? (y/n)" "n") -notmatch '^[Yy]') {
             Write-Host "Nothing made."
@@ -734,16 +822,33 @@ $mediaDir = Join-Path $modDir "common\media"
 $bk2 = Join-Path $mediaDir "videos\$fileBase.bk2"
 $ogg = Join-Path $mediaDir "sound\$fileBase.ogg"
 
-Write-Host "Making $modId from $([System.IO.Path]::GetFileName($Video))"
-if (-not $Trailer) { Write-Host "  menu name: $Name" }
-Write-Host "  mod folder: $modDir"
-if (-not $Trailer -and (Test-Path -LiteralPath $modDir)) { Write-Host "  that folder's already there, files in it get replaced" -ForegroundColor Yellow }
+if ($Preview) { Write-Host "Previewing $([System.IO.Path]::GetFileName($Video)), nothing goes in the mod" }
+else {
+    Write-Host "Making $modId from $([System.IO.Path]::GetFileName($Video))"
+    if (-not $Trailer) { Write-Host "  menu name: $Name" }
+    Write-Host "  mod folder: $modDir"
+}
+if (-not $Trailer -and -not $Preview -and (Test-Path -LiteralPath $modDir)) { Write-Host "  that folder's already there, files in it get replaced" -ForegroundColor Yellow }
 
 $work = Join-Path ([System.IO.Path]::GetTempPath()) ("jimsmovies_" + [guid]::NewGuid().ToString("N"))
 # the clock starts once the questions are answered
 $script:totalClock = [System.Diagnostics.Stopwatch]::StartNew()
 New-Item -ItemType Directory -Path $work | Out-Null
 try {
+    $posterLine = ""
+    if (-not $Trailer -and -not $Preview) {
+        $posterName = "JimsMovies_${Id}_Poster.png"
+        $posterTarget = Join-Path $mediaDir "textures\$posterName"
+        if ($Poster) {
+            Write-Step "Poster"
+            Save-Poster $Poster $posterTarget
+            Write-Host "  $([System.IO.Path]::GetFileName($Poster))"
+        }
+        # making the movie again without one keeps the poster it already had
+        elseif (Test-Path -LiteralPath $posterTarget) { Write-Host "  keeping the poster that's already there" }
+        if (Test-Path -LiteralPath $posterTarget) { $posterLine = "`n    poster = `"media/textures/$posterName`"," }
+    }
+
     $burnFilter = ""
     if ($BurnSubtitles -and -not $Trailer) {
         Write-Step "Subtitles to burn in"
@@ -763,6 +868,64 @@ try {
         $burnFilter = ",subtitles=burn.ass"
         if ($styles.Count -gt 0) { $burnFilter += ":force_style='$($styles -join ',')'" }
         Write-Host "  track $BurnTrack of $([System.IO.Path]::GetFileName($BurnSubtitles)) ($burnCodec)"
+    }
+
+    if ($Preview) {
+        $culture = [System.Globalization.CultureInfo]::InvariantCulture
+        $sourceSeconds = [double]::Parse((& $Ffprobe -v error -show_entries format=duration -of csv=p=0 $Video), $culture)
+        $start = if ($PreviewStart) { ConvertTo-Seconds $PreviewStart } else { $sourceSeconds * $PREVIEW_START_PART }
+        $start = [math]::Max(0, [math]::Min($start, $sourceSeconds - $PREVIEW_SECONDS))
+        $take = [math]::Min($PREVIEW_SECONDS, $sourceSeconds - $start)
+        $startText = $start.ToString("0.###", $culture)
+        Write-Step "Preview: $([math]::Round($take)) seconds from $([timespan]::FromSeconds([math]::Floor($start)).ToString()) at ${Width}x$Height"
+        # the seek starts the clip at 0, so the subtitles get shifted back to the movie's clock and then back again
+        $previewBurn = if ($burnFilter) { ",setpts=PTS+$startText/TB$burnFilter,setpts=PTS-STARTPTS" } else { "" }
+        $previewFilter = "fps=$FPS,scale=${Width}:${Height}:force_original_aspect_ratio=decrease,pad=${Width}:${Height}:(ow-iw)/2:(oh-ih)/2,setsar=1$previewBurn,format=yuv420p"
+        $clip = Join-Path $work "preview.mp4"
+        Push-Location -LiteralPath $work
+        try { Invoke-Ffmpeg @("-ss", $startText, "-i", $Video, "-t", $take.ToString($culture), "-an", "-sn", "-dn", "-map_chapters", "-1", "-vf", $previewFilter, "-c:v", "libx264", "-crf", "14", "-preset", "ultrafast", $clip) }
+        finally { Pop-Location }
+
+        Write-Step "Preview: bink"
+        $previewDir = Join-Path ([System.IO.Path]::GetTempPath()) "JimsMoviePreview"
+        New-Item -ItemType Directory -Path $previewDir -Force | Out-Null
+        $previewBink = Join-Path $previewDir "$fileBase-preview.bk2"
+        $radClock = [System.Diagnostics.Stopwatch]::StartNew()
+        Invoke-Rad $clip $previewBink
+        $radSeconds = $radClock.Elapsed.TotalSeconds
+        [void](Read-BinkHeader $previewBink)
+
+        $scale = $sourceSeconds / $take
+        $jobs = if ($VideoChunkSeconds -gt 0) { [math]::Max(1, [math]::Min($BinkJobs, [math]::Ceiling($sourceSeconds / $VideoChunkSeconds))) } else { 1 }
+        $previewBytes = (Get-Item -LiteralPath $previewBink).Length
+        Complete-Step
+        Write-Host ""
+        Write-Host "Preview at ${Width}x$Height, bink quality $($BinkQuality.ToString('0.00', $culture))$(if ($Smooth) { ', smooth' })$(if ($Contrast) { ', contrast' })" -ForegroundColor Green
+        Write-Host "  this minute: $(Format-Size $previewBytes)"
+        Write-Host "  whole movie's video: about $(Format-Size ($previewBytes * $scale)), busy scenes make it bigger, quiet ones smaller"
+        Write-Host "  bink for the whole movie: about $(Format-Duration ([timespan]::FromSeconds($radSeconds * $scale / $jobs))) with $jobs at once, plus a few minutes for the rest"
+        Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+
+        $player = Join-Path (Split-Path -Parent $Rad) "binkplay.exe"
+        if (Test-Path -LiteralPath $player) {
+            $zoom = [math]::Floor($PREVIEW_PLAY_HEIGHT / $Height)
+            $playArguments = "`"$previewBink`""
+            if ($zoom -ge 2) {
+                $playArguments += " /W-$zoom /H-$zoom"
+                Write-Host "  playing it at ${zoom}x so it's not tiny, the big screens stretch it too"
+            }
+            Write-Host "  close the player when you're done, the preview gets deleted then"
+            $playing = Start-Process -FilePath $player -ArgumentList $playArguments -PassThru
+            $playing.WaitForExit()
+            Remove-Item -LiteralPath $previewBink -Force -ErrorAction SilentlyContinue
+            if (-not (Get-ChildItem -LiteralPath $previewDir -Force)) { Remove-Item -LiteralPath $previewDir -Force -ErrorAction SilentlyContinue }
+            Write-Host "  preview deleted"
+        }
+        else {
+            Write-Host "  no binkplay.exe next to RAD, open this in RAD Video Tools to watch it:" -ForegroundColor Yellow
+            Write-Host "  $previewBink"
+        }
+        exit 0
     }
 
     Write-Step "Video: ${Width}x$Height at $FPS fps"
@@ -989,7 +1152,7 @@ icon=jbm-addon-icon.png
         "`n    colorChunkSeconds = $colorChunkSeconds,`n    colorFps = $colorFpsText,`n    colorSlices = $colorSlices,"
     $genreLine = if ($Genre) { "`n    genre = `"$Genre`"," } else { "" }
     $registerCall = if ($Trailer) { "registerTrailer(`"$featureId`"" } else { "registerMovie(`"$movieId`"" }
-    $nameLine = if ($Trailer) { "" } else { "`n    name = `"IGUI_JimsMovies${Id}_Name`",$genreLine" }
+    $nameLine = if ($Trailer) { "" } else { "`n    name = `"IGUI_JimsMovies${Id}_Name`",$genreLine$posterLine" }
     Write-TextFile (Join-Path $luaDir "$fileStem.lua") @"
 require "JimsMovies/JimsMoviesAPI"
 
