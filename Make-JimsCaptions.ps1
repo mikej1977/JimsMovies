@@ -21,7 +21,7 @@
     -Offset      seconds to shift every caption, negative shows them sooner. for subtitles that are off
     -Charset     text encoding for old subtitle files that aren't utf8. it tries CP1252 on its own if utf8 fails
     -Font        font for plain subtitles, "Yu Gothic" say. .ass files keep their own unless you pass this
-    -ModsDir     where the add-on is, defaults to the mods folder in Zomboid in your user folder
+    -OutDir      the folder the add-on is in, defaults to the Workshop folder in Zomboid in your user folder. -ModsDir still works
     -Replace     clears out the add-on's other caption tracks first, for when the movie gets made again
 #>
 param(
@@ -36,7 +36,7 @@ param(
     [double]$Offset = 0,
     [string]$Charset,
     [string]$Font,
-    [string]$ModsDir = (Join-Path $env:USERPROFILE "Zomboid\mods"),
+    [Alias("ModsDir")][string]$OutDir = (Join-Path $env:USERPROFILE "Zomboid\Workshop"),
     [string]$Rad,
     [string]$Ffmpeg = "ffmpeg",
     [string]$Ffprobe = "ffprobe"
@@ -127,7 +127,9 @@ if (-not $Rad -or -not (Test-Path -LiteralPath $Rad)) { throw "Can't find RAD Vi
 
 # what the movie add-on looks like, read back out of its registration
 $movieId = "JimsMovies_$Id"
-$modDir = Join-Path $ModsDir $movieId
+# old add-ons are just the mod folder, new ones are a whole workshop item with the mod inside
+$modDir = Join-Path $OutDir $movieId
+if (-not (Test-Path -LiteralPath (Join-Path $modDir "42"))) { $modDir = Join-Path $modDir "Contents\mods\$movieId" }
 $luaDir = Join-Path $modDir "42\media\lua\shared\$movieId"
 $registration = Join-Path $luaDir "JimsMovies$Id.lua"
 if (-not (Test-Path -LiteralPath $registration)) { throw "No movie add-on at $modDir, make the movie first or check -Id" }

@@ -21,7 +21,7 @@
     -Normalize   evens out the loudness in two passes like the movie maker does, -AudioGain gets left out.
                  JimsLoudness.ps1 has to be next to this script
     -Id          the movie add-on's code name, the part after JimsMovies_
-    -ModsDir     where the add-on is, defaults to the mods folder in Zomboid in your user folder
+    -OutDir      the folder the add-on is in, defaults to the Workshop folder in Zomboid in your user folder. -ModsDir still works
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Source,
@@ -35,7 +35,7 @@ param(
     [double]$AudioGain = 0,
     [switch]$Normalize,
     [Parameter(Mandatory = $true)][string]$Id,
-    [string]$ModsDir = (Join-Path $env:USERPROFILE "Zomboid\mods"),
+    [Alias("ModsDir")][string]$OutDir = (Join-Path $env:USERPROFILE "Zomboid\Workshop"),
     [int]$AudioQuality = 4,
     [string]$Ffmpeg = "ffmpeg",
     [string]$Ffprobe = "ffprobe"
@@ -137,7 +137,9 @@ foreach ($tool in @($Ffmpeg, $Ffprobe)) {
 # what the movie add-on's own sound looks like, read back out of its registration
 $movieId = "JimsMovies_$Id"
 $fileBase = $Id.ToLower()
-$modDir = Join-Path $ModsDir $movieId
+# old add-ons are just the mod folder, new ones are a whole workshop item with the mod inside
+$modDir = Join-Path $OutDir $movieId
+if (-not (Test-Path -LiteralPath (Join-Path $modDir "42"))) { $modDir = Join-Path $modDir "Contents\mods\$movieId" }
 $luaDir = Join-Path $modDir "42\media\lua\shared\$movieId"
 $registration = Join-Path $luaDir "JimsMovies$Id.lua"
 if (-not (Test-Path -LiteralPath $registration)) { throw "No movie add-on at $modDir, make the movie first or check -Id" }

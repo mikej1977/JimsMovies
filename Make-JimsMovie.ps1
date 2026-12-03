@@ -5,7 +5,7 @@
       2. RAD Video Tools compresses that to a bk2 with no audio in it
       3. ffmpeg rips the audio out to oggs, 10 second audio chunks
       4. Make-MovieColors.ps1 makes the screen glow colors, 30 a second to match the bink, one txt per video chunk
-      5. it all gets laid out as a mod with the registration, sound script and translation
+      5. it all gets laid out as a workshop item with the mod in it, the registration, sound script and translation
 
     The easy way is to put movie.mp4 and movie-trailer.mp4 in a folder and drag the movie.mp4 onto Make-JimsMovie.bat.
     It asks a few questions and makes the mod in that folder, the trailer is optional. Forgot the trailer? Drag
@@ -66,12 +66,18 @@
                  pick the -Quality step without it instead
     -Width      bink width, 1280 by default. has to be a multiple of 16 or the picture skews in game
     -Height      bink height, 720 by default. even numbers only
-    -ModsDir     where the mod goes, defaults to the mods folder in Zomboid in your user folder
+    -OutDir      where the workshop item goes, defaults to the Workshop folder in Zomboid in your user folder.
+                 -ModsDir still works. add-ons made before the workshop layout get updated where they are
+    -LocalMod    makes just the mod folder to play yourself, no workshop item. -OutDir defaults to Zomboid\mods with it
+    -Description  what the workshop page says about the movie, steam bbcode works. -DescriptionFile reads it from a
+                 txt instead, for more than one line. passing either one redoes the description in a workshop.txt
+                 that's already there, the rest of it stays
     -Preview     makes a minute of bink at these settings and plays it, nothing goes in the mod. it also guesses how
                  big the whole movie comes out and how long the bink takes. no sound, it's for the picture
     -PreviewStart  where the minute starts, 1:23:45, 12:30 or seconds. 10% in by default, past the opening credits
     -Ask         asks about anything that wasn't passed and makes the movie's -trailer video too if there is one.
-                 the mod goes next to the video unless -ModsDir says otherwise
+                 the add-on goes next to the video unless -OutDir says otherwise. asks workshop item or local mod
+                 unless -LocalMod was passed
 #>
 param(
     [string]$Video,
@@ -79,8 +85,11 @@ param(
     [switch]$PartOfMovie,
     [string]$Name,
     [string]$Id,
-    [string]$ModsDir = (Join-Path $env:USERPROFILE "Zomboid\mods"),
+    [Alias("ModsDir")][string]$OutDir = (Join-Path $env:USERPROFILE "Zomboid\Workshop"),
     [switch]$Trailer,
+    [switch]$LocalMod,
+    [string]$Description,
+    [string]$DescriptionFile,
     [string]$Genre,
     [switch]$Mono,
     [int]$SampleRate = 0,
@@ -158,6 +167,7 @@ $POSTER_MAX_WIDTH = 256
 $POSTER_MAX_HEIGHT = 384
 $POSTER_EXTENSIONS = @(".png", ".jpg", ".jpeg", ".webp", ".bmp")
 $PREVIEW_SECONDS = 60
+$THEATER_WORKSHOP_ID = "3838107692"
 $PREVIEW_START_PART = 0.1
 # small movies play bigger so you can actually see them, about this tall
 $PREVIEW_PLAY_HEIGHT = 720
@@ -420,14 +430,22 @@ function Read-Boost($question) {
     }
 }
 
+# old add-ons are just the mod folder, new ones are a whole workshop item with the mod inside
+function Get-ModDir($folder, $modId) {
+    $item = Join-Path $folder $modId
+    if ((Test-Path -LiteralPath (Join-Path $item "42")) -or ($LocalMod -and -not (Test-Path -LiteralPath (Join-Path $item "Contents")))) { return $item }
+    return Join-Path $item "Contents\mods\$modId"
+}
+
 # movie add-ons already made in a folder, the ones a trailer can go into
 function Find-MovieAddOns($folder) {
     if (-not (Test-Path -LiteralPath $folder)) { return @() }
     foreach ($dir in Get-ChildItem -LiteralPath $folder -Directory -Filter "JimsMovies_*") {
         $id = $dir.Name.Substring("JimsMovies_".Length)
-        $registration = Join-Path $dir.FullName "42\media\lua\shared\$($dir.Name)\JimsMovies$id.lua"
+        $modDir = Get-ModDir $folder $dir.Name
+        $registration = Join-Path $modDir "42\media\lua\shared\$($dir.Name)\JimsMovies$id.lua"
         if ((Test-Path -LiteralPath $registration) -and (Get-Content -LiteralPath $registration -Raw) -match 'registerMovie\(') {
-            [pscustomobject]@{ Id = $id; Dir = $dir.FullName; Registration = $registration }
+            [pscustomobject]@{ Id = $id; Dir = $modDir; Registration = $registration }
         }
     }
 }
@@ -475,9 +493,18 @@ if (-not $Video) {
 if (-not (Test-Path -LiteralPath $Video)) { throw "No video at $Video" }
 $Video = (Resolve-Path -LiteralPath $Video).Path
 $posterOnly = $POSTER_EXTENSIONS -contains [System.IO.Path]::GetExtension($Video).ToLower()
-$defaultModsDir = Join-Path $env:USERPROFILE "Zomboid\mods"
-if (-not $Ask -and -not $PSBoundParameters.ContainsKey("ModsDir") -and -not (Test-Path -LiteralPath (Split-Path -Parent $defaultModsDir))) {
-    throw "No Zomboid folder at $(Split-Path -Parent $defaultModsDir), pass -ModsDir with where the mod should go"
+if ($DescriptionFile) {
+    if (-not (Test-Path -LiteralPath $DescriptionFile)) { throw "No description at $DescriptionFile" }
+    $Description = [System.IO.File]::ReadAllText((Resolve-Path -LiteralPath $DescriptionFile).Path)
+}
+$newDescription = $PSBoundParameters.ContainsKey("Description") -or [bool]$DescriptionFile
+$defaultOutDir = Join-Path $env:USERPROFILE "Zomboid\Workshop"
+if ($LocalMod) {
+    $defaultOutDir = Join-Path $env:USERPROFILE "Zomboid\mods"
+    if (-not $PSBoundParameters.ContainsKey("OutDir")) { $OutDir = $defaultOutDir }
+}
+if (-not $Ask -and -not $PSBoundParameters.ContainsKey("OutDir") -and -not (Test-Path -LiteralPath (Split-Path -Parent $defaultOutDir))) {
+    throw "No Zomboid folder at $(Split-Path -Parent $defaultOutDir), pass -OutDir with where the add-on should go"
 }
 
 if (-not $Rad) {
@@ -515,12 +542,12 @@ if (-not (Get-Command $Ffprobe -ErrorAction SilentlyContinue)) {
 if ($posterOnly) {
     if (-not $Id) {
         if (-not $Ask) { throw "Pass -Id with the movie add-on the poster goes in" }
-        if (-not $PSBoundParameters.ContainsKey("ModsDir")) { $ModsDir = Split-Path -Parent $Video }
-        $addOns = @(Find-MovieAddOns $ModsDir)
+        if (-not $PSBoundParameters.ContainsKey("OutDir")) { $OutDir = Split-Path -Parent $Video }
+        $addOns = @(Find-MovieAddOns $OutDir)
         if ($addOns.Count -eq 0) { throw "No movie add-ons next to $([System.IO.Path]::GetFileName($Video)) to put the poster in" }
         $Id = $addOns[(Read-Choice "Which movie is this poster for?" @($addOns | ForEach-Object { "JimsMovies_$($_.Id)" })) - 1].Id
     }
-    $modDir = Join-Path $ModsDir "JimsMovies_$Id"
+    $modDir = Get-ModDir $OutDir "JimsMovies_$Id"
     $registration = Join-Path $modDir "42\media\lua\shared\JimsMovies_$Id\JimsMovies$Id.lua"
     if (-not (Test-Path -LiteralPath $registration)) { throw "No movie add-on at $modDir, make the movie first or check -Id" }
     $posterName = "JimsMovies_${Id}_Poster.png"
@@ -605,7 +632,7 @@ $trailerVideo = $null
 if ($Ask) {
     if ($Trailer) { throw "-Trailer doesn't go with -Ask. Drag the movie, a trailer next to it gets picked up" }
     $culture = [System.Globalization.CultureInfo]::InvariantCulture
-    if (-not $PSBoundParameters.ContainsKey("ModsDir")) { $ModsDir = Split-Path -Parent $Video }
+    if (-not $PSBoundParameters.ContainsKey("OutDir")) { $OutDir = Split-Path -Parent $Video }
     $videoFolder = Split-Path -Parent $Video
     $videoBase = [System.IO.Path]::GetFileNameWithoutExtension($Video)
 
@@ -613,7 +640,7 @@ if ($Ask) {
         $movieBase = $Matches[1]
         $movieFile = Find-Video $videoFolder $movieBase
         # forgot the trailer? drag it on its own and it goes into the movie add-on that's already made
-        $addOns = @(Find-MovieAddOns $ModsDir)
+        $addOns = @(Find-MovieAddOns $OutDir)
         if ($addOns.Count -gt 0) {
             $choices = @($addOns | ForEach-Object { "Add it to JimsMovies_$($_.Id)" })
             if ($movieFile) { $choices += "Make $([System.IO.Path]::GetFileName($movieFile)) again with this trailer" }
@@ -782,13 +809,24 @@ elseif ($Ask) {
         }
     }
 
-    $existing = Join-Path $ModsDir "JimsMovies_$Id"
+    $existing = Join-Path $OutDir "JimsMovies_$Id"
     if (-not $Preview -and (Test-Path -LiteralPath $existing)) {
         Write-Host ""
         if ((Read-Answer "$existing is already there. Replace its files? (y/n)" "n") -notmatch '^[Yy]') {
             Write-Host "Nothing made."
             exit 0
         }
+    }
+    # one that's already there keeps the layout it has
+    elseif (-not $Preview -and -not $PSBoundParameters.ContainsKey("LocalMod")) {
+        $LocalMod = [switch]((Read-Choice "Make it a workshop item or a local mod?" @(
+            "Workshop item, ready to upload, put it in Zomboid\Workshop",
+            "Local mod, just to play yourself, put it in Zomboid\mods")) -eq 2)
+    }
+    $existingLocal = (Test-Path -LiteralPath $existing) -and -not (Test-Path -LiteralPath (Join-Path $existing "Contents"))
+    if (-not $Preview -and -not $LocalMod -and -not $existingLocal -and -not $newDescription) {
+        $Description = (Read-Host "Description for the workshop page, Enter to skip").Trim()
+        $newDescription = [bool]$Description
     }
 }
 
@@ -809,7 +847,9 @@ $movieId = "JimsMovies_$Id"
 $modId = "JimsMovies_$Id"
 $fileBase = $Id.ToLower()
 $fileStem = "JimsMovies$Id"
-$modDir = Join-Path $ModsDir $modId
+$modDir = Get-ModDir $OutDir $modId
+$itemDir = Join-Path $OutDir $modId
+$isWorkshopItem = $modDir -ne $itemDir
 if ($Trailer) {
     if (-not (Test-Path -LiteralPath $modDir)) { throw "No add-on at $modDir, make the movie first or check -Id" }
     $featureId = $movieId
@@ -826,7 +866,7 @@ if ($Preview) { Write-Host "Previewing $([System.IO.Path]::GetFileName($Video)),
 else {
     Write-Host "Making $modId from $([System.IO.Path]::GetFileName($Video))"
     if (-not $Trailer) { Write-Host "  menu name: $Name" }
-    Write-Host "  mod folder: $modDir"
+    Write-Host "  add-on folder: $itemDir"
 }
 if (-not $Trailer -and -not $Preview -and (Test-Path -LiteralPath $modDir)) { Write-Host "  that folder's already there, files in it get replaced" -ForegroundColor Yellow }
 
@@ -1130,9 +1170,46 @@ name=Jim's Movie Theater: $Name
 id=$modId
 description=Movie add-on for Jim's Movie Theater.
 require=JimsMovies
+poster=poster.png
 icon=jbm-addon-icon.png
 "@
     Copy-Item (Join-Path $PSScriptRoot "jbm-addon-icon.png") (Join-Path $modDir "42\jbm-addon-icon.png") -Force
+    # keep whatever pictures are there, somebody might've made their own
+    $previewPicture = Join-Path $PSScriptRoot "jbm-addon-preview.png"
+    $posterPicture = Join-Path $modDir "42\poster.png"
+    if (-not (Test-Path -LiteralPath $posterPicture)) { Copy-Item $previewPicture $posterPicture }
+    if ($isWorkshopItem) {
+        $previewTarget = Join-Path $itemDir "preview.png"
+        if (-not (Test-Path -LiteralPath $previewTarget)) { Copy-Item $previewPicture $previewTarget }
+        $descriptionLines = @(
+            "description=[h1]$Name[/h1]",
+            "description=A movie add-on for [url=https://steamcommunity.com/sharedfiles/filedetails/?id=$THEATER_WORKSHOP_ID][u]Jim's Movie Theater[/u][/url]",
+            "description=",
+            "description=[hr][/hr]"
+        )
+        $text = "$Description".Trim()
+        if ($text) { $descriptionLines += @($text -split '\r?\n' | ForEach-Object { "description=$($_.TrimEnd())" }) }
+        $descriptionLines += @("description=", "description=[hr][/hr]")
+        # never write over the rest of it, the game puts the workshop id in there on the first upload
+        $workshopTxt = Join-Path $itemDir "workshop.txt"
+        $workshopLines = $null
+        if (-not (Test-Path -LiteralPath $workshopTxt)) {
+            $workshopLines = @("version=1", "title=$Name Add-on Movie") + $descriptionLines + @("tags=Build 42", "visibility=public")
+        }
+        elseif ($newDescription) {
+            $workshopLines = @()
+            $placed = $false
+            foreach ($line in [System.IO.File]::ReadAllLines($workshopTxt)) {
+                if ($line -notlike "description=*") { $workshopLines += $line }
+                elseif (-not $placed) { $workshopLines += $descriptionLines; $placed = $true }
+            }
+            if (-not $placed) { $workshopLines += $descriptionLines }
+            Write-Host "  redid the description in workshop.txt"
+        }
+        if ($workshopLines) {
+            [System.IO.File]::WriteAllText($workshopTxt, ($workshopLines -join "`r`n") + "`r`n", (New-Object System.Text.UTF8Encoding $false))
+        }
+    }
     }
 
     $videoLines = "video = `"$fileBase.bk2`","
@@ -1204,7 +1281,7 @@ if ($trailerVideo) {
         Trailer = $true
         PartOfMovie = $true
         Id = $Id
-        ModsDir = $ModsDir
+        OutDir = $OutDir
         Mono = [bool]$Mono
         SmallAudio = [bool]$SmallAudio
         SampleRate = $SampleRate
@@ -1235,7 +1312,7 @@ if (($ExtraAudioTrack -gt 0 -or $AllAudio -or $AudioTracks) -and -not $Trailer) 
     $audioSettings = @{
         Source = $Video
         Id = $Id
-        ModsDir = $ModsDir
+        OutDir = $OutDir
         AudioGain = $AudioGain
         Normalize = [bool]$Normalize
         AudioQuality = $AudioQuality
@@ -1267,7 +1344,7 @@ if (($Captions -or $CaptionPicks) -and -not $Trailer) {
     Write-Step "Caption tracks"
     $captionSettings = @{
         Id = $Id
-        ModsDir = $ModsDir
+        OutDir = $OutDir
         Ffmpeg = $Ffmpeg
         Ffprobe = $Ffprobe
         Rad = $Rad
@@ -1295,13 +1372,18 @@ else { Write-Times }
 
 if ($Trailer -and -not $PartOfMovie) {
     Write-Host ""
-    Write-Host "Added the trailer to $modDir" -ForegroundColor Green
+    Write-Host "Added the trailer to $itemDir" -ForegroundColor Green
 }
 elseif (-not $PartOfMovie) {
     Write-Host ""
-    Write-Host "Made $modDir" -ForegroundColor Green
-    if ([System.IO.Path]::GetFullPath($ModsDir).TrimEnd('\') -ne $defaultModsDir) {
-        Write-Host "Move that folder into your Zomboid\mods folder or your workshop folder. See the PZWiki if you need help with this." -ForegroundColor Green
+    Write-Host "Made $itemDir" -ForegroundColor Green
+    # an add-on that was already there keeps its layout, so go by what got made
+    $belongsIn = Join-Path $env:USERPROFILE "Zomboid\$(if ($isWorkshopItem) { 'Workshop' } else { 'mods' })"
+    $inPlace = [System.IO.Path]::GetFullPath($OutDir).TrimEnd('\') -eq $belongsIn
+    if ($isWorkshopItem -and -not $inPlace) {
+        Write-Host "Move that folder into $belongsIn and it's ready to upload from the game's Workshop menu." -ForegroundColor Green
     }
+    elseif ($isWorkshopItem) { Write-Host "It's ready to upload from the game's Workshop menu." -ForegroundColor Green }
+    elseif (-not $inPlace) { Write-Host "Move that folder into $belongsIn to play it." -ForegroundColor Green }
     Write-Host "Enable $modId next to Jim's Movie Theater and it'll be in the Start Movie list." -ForegroundColor Green
 }

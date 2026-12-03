@@ -5,7 +5,7 @@ rem Forgot the trailer? Drag movie-trailer.mp4 on its own and it can add just th
 rem A movie-poster.png next to the movie becomes the tooltip poster. Drag a poster on its own to add it to an add-on.
 rem You need ffmpeg and RAD Video Tools installed.
 rem Or from a prompt: Make-JimsMovie.bat "D:\movies\nosferatu.mp4"
-rem Anything after the video goes straight to Make-JimsMovie.ps1, like -Genre horror or -ModsDir "D:\mods".
+rem Anything after the video goes straight to Make-JimsMovie.ps1, like -Genre horror or -OutDir "D:\addons".
 setlocal
 
 if "%~1"=="" (

@@ -97,7 +97,7 @@ function Format-Argument($value) {
 
 $form = New-Object System.Windows.Forms.Form
 $form.Text = "Jim's Movie Maker"
-$form.ClientSize = New-Object System.Drawing.Size(560, 932)
+$form.ClientSize = New-Object System.Drawing.Size(560, 976)
 $form.FormBorderStyle = "FixedDialog"
 $form.MaximizeBox = $false
 $form.StartPosition = "CenterScreen"
@@ -349,34 +349,47 @@ $subtitlesBrowse = Add-Button "Browse..." 430 50 84 $subtitlesGroup
 $otherAudioGroup = New-Object System.Windows.Forms.GroupBox
 $otherAudioGroup.Text = "Other audio players can switch to"
 $otherAudioGroup.Location = New-Object System.Drawing.Point(16, 662)
-$otherAudioGroup.Size = New-Object System.Drawing.Size(528, 112)
+$otherAudioGroup.Size = New-Object System.Drawing.Size(528, 88)
 $form.Controls.Add($otherAudioGroup)
 $otherAudioList = New-Object System.Windows.Forms.CheckedListBox
 $otherAudioList.Location = New-Object System.Drawing.Point(14, 22)
-$otherAudioList.Size = New-Object System.Drawing.Size(500, 80)
+$otherAudioList.Size = New-Object System.Drawing.Size(500, 56)
 $otherAudioList.CheckOnClick = $true
 $otherAudioList.IntegralHeight = $false
 $otherAudioGroup.Controls.Add($otherAudioList)
 
+# for the workshop page
+Add-Label "Description" 16 758 | Out-Null
+$descriptionBox = Add-TextBox 130 758 414
+$descriptionBox.Multiline = $true
+$descriptionBox.AcceptsReturn = $true
+$descriptionBox.ScrollBars = "Vertical"
+$descriptionBox.Height = 60
+
 # where it goes
-Add-Label "Make it in" 16 784 | Out-Null
-$outputBox = Add-TextBox 130 784 320
-$outputBrowse = Add-Button "Browse..." 460 784
+Add-Label "Make it in" 16 828 | Out-Null
+$outputBox = Add-TextBox 130 828 210
+$localModCheck = New-Object System.Windows.Forms.CheckBox
+$localModCheck.Text = "Local mod only"
+$localModCheck.Location = New-Object System.Drawing.Point(348, 828)
+$localModCheck.Size = New-Object System.Drawing.Size(108, 24)
+$form.Controls.Add($localModCheck)
+$outputBrowse = Add-Button "Browse..." 460 828
 
 $progress = New-Object System.Windows.Forms.ProgressBar
 $progress.Style = "Marquee"
 $progress.MarqueeAnimationSpeed = 0
-$progress.Location = New-Object System.Drawing.Point(16, 824)
+$progress.Location = New-Object System.Drawing.Point(16, 868)
 $progress.Size = New-Object System.Drawing.Size(528, 18)
 $form.Controls.Add($progress)
-$status = Add-Label "Pick a movie to start" 16 846 528
+$status = Add-Label "Pick a movie to start" 16 890 528
 $status.ForeColor = [System.Drawing.Color]::DimGray
 
-Add-Label "Preview from" 16 888 84 | Out-Null
-$previewStartBox = Add-TextBox 104 888 70
-$previewButton = Add-Button "Preview" 184 888 90
-$makeButton = Add-Button "Make Movie" 344 888 110
-$closeButton = Add-Button "Close" 464 888 80
+Add-Label "Preview from" 16 932 84 | Out-Null
+$previewStartBox = Add-TextBox 104 932 70
+$previewButton = Add-Button "Preview" 184 932 90
+$makeButton = Add-Button "Make Movie" 344 932 110
+$closeButton = Add-Button "Close" 464 932 80
 $form.AcceptButton = $makeButton
 $form.CancelButton = $closeButton
 
@@ -656,16 +669,19 @@ $outputBrowse.Add_Click({
 })
 
 $trailerCheck.Add_CheckedChanged({ Update-Trailer })
+$localModCheck.Add_CheckedChanged({ $descriptionBox.Enabled = -not $localModCheck.Checked })
 $posterCheck.Add_CheckedChanged({ Update-Poster })
 $normalizeCheck.Add_CheckedChanged({ Update-Trailer })
 
 # the movie maker runs in its own console so you can watch ffmpeg and RAD, this just waits for it to close
 $makeProcess = $null
+$descriptionFile = $null
 $watchTimer = New-Object System.Windows.Forms.Timer
 $watchTimer.Interval = 500
 $watchTimer.Add_Tick({
     if ($makeProcess -and -not $makeProcess.HasExited) { return }
     $watchTimer.Stop()
+    if ($descriptionFile) { Remove-Item -LiteralPath $descriptionFile -ErrorAction SilentlyContinue; $script:descriptionFile = $null }
     $progress.MarqueeAnimationSpeed = 0
     $makeButton.Enabled = $true
     $previewButton.Enabled = $true
@@ -743,7 +759,7 @@ function Start-Maker([bool]$preview) {
         "-NoProfile", "-ExecutionPolicy", "Bypass", "-NoExit", "-File", (Format-Argument $makerScript),
         "-Video", (Format-Argument $movie),
         "-Name", (Format-Argument $name),
-        "-ModsDir", (Format-Argument $output),
+        "-OutDir", (Format-Argument $output),
         "-Width", $size.Width, "-Height", $size.Height,
         "-SampleRate", $RATES[$rateBox.SelectedIndex],
         "-BinkJobs", [int]$jobsBox.Value,
@@ -753,6 +769,14 @@ function Start-Maker([bool]$preview) {
         "-Ffprobe", (Format-Argument $ffprobe)
     )
     if ($monoRadio.Checked) { $arguments += "-Mono" }
+    if ($localModCheck.Checked) { $arguments += "-LocalMod" }
+    # a file so the lines make it through
+    $description = $descriptionBox.Text.Trim()
+    if ($description -and -not $preview) {
+        $script:descriptionFile = [System.IO.Path]::GetTempFileName()
+        [System.IO.File]::WriteAllText($descriptionFile, $description, (New-Object System.Text.UTF8Encoding $false))
+        $arguments += @("-DescriptionFile", (Format-Argument $descriptionFile))
+    }
     if ($normalizeCheck.Checked) { $arguments += "-Normalize" }
     else { $arguments += @("-AudioGain", ([double]$movieBoost.Value).ToString($culture)) }
     if ($audioTrackBox.Enabled) { $arguments += @("-AudioTrack", ($audioTrackBox.SelectedIndex + 1)) }
@@ -821,7 +845,9 @@ Set-Tip $captionTracksRadio "Players pick one from Captions in the movie window,
 Set-Tip $subtitlesFromBox "The subtitles to burn in, the movie's own tracks or a subtitle file named like it.`nAny language works. Picture subtitles (Blu-ray, DVD) don't work, Subtitle Edit's OCR can turn them into an srt"
 Set-Tip $captionsList "Check every caption track you want, each one is its own choice in game.`nAny language works. Picture subtitles (Blu-ray, DVD) won't check, Subtitle Edit's OCR can turn them into an srt"
 Set-Tip $subtitlesBrowse "Add a subtitle file from somewhere else, or another video with subtitles in it"
-Set-Tip $outputBox "Where the JimsMovies_ add-on folder gets made"
+Set-Tip $descriptionBox "What the workshop page says about the movie, under the title and the Jim's Movie Theater link.`nSteam bbcode works, like [b]bold[/b]. Empty leaves it blank, or leaves one that's already there alone"
+Set-Tip $outputBox "Where the JimsMovies_ add-on folder gets made. It's a whole workshop item, put it in Zomboid\Workshop to play it or upload it"
+Set-Tip $localModCheck "Makes just the mod folder to play yourself, no workshop item. Put it in Zomboid\mods.`nA movie that's already made keeps the layout it has"
 Set-Tip $previewStartBox "Where the preview minute starts, like 12:30 or 1:05:00.`nEmpty starts 10% in, past the opening credits"
 Set-Tip $previewButton "Makes one minute of the movie at these settings and plays it, so you can see how it looks`nbefore the long one. It also guesses how big the add-on comes out and how long the bink takes.`nNo sound, it's for the picture. Nothing goes in the add-on"
 Set-Tip $makeButton "Makes the add-on in its own window. The video takes a while, close that window when it's done"
